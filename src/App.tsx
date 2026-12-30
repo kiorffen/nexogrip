@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { TitleBar } from "./components/TitleBar";
 import { Sidebar } from "./components/Sidebar";
+import { QueryTabsBar } from "./components/QueryTabsBar";
 import { QueryEditor } from "./components/QueryEditor";
 import { ResultPane } from "./components/ResultPane";
 import { AiCopilot } from "./components/AiCopilot";
@@ -36,6 +37,10 @@ const App: React.FC = () => {
     aiOpen,
     toast,
     focusAiCopilot,
+    addTab,
+    closeTab,
+    reopenClosedTab,
+    switchTab,
     settings,
   } = useAppStore();
 
@@ -49,14 +54,33 @@ const App: React.FC = () => {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+      if (!(e.metaKey || e.ctrlKey)) return;
+      const key = e.key.toLowerCase();
+      if (key === "k") {
         e.preventDefault();
         focusAiCopilot();
+      } else if (key === "t" && e.shiftKey) {
+        e.preventDefault();
+        void reopenClosedTab();
+      } else if (key === "t") {
+        e.preventDefault();
+        addTab();
+      } else if (key === "w") {
+        e.preventDefault();
+        const st = useAppStore.getState();
+        if (st.tabs.length > 1) void closeTab(st.activeTabId);
+      } else if (key >= "1" && key <= "9") {
+        const idx = Number(key) - 1;
+        const target = useAppStore.getState().tabs[idx];
+        if (target) {
+          e.preventDefault();
+          void switchTab(target.id);
+        }
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [focusAiCopilot]);
+  }, [focusAiCopilot, addTab, closeTab, reopenClosedTab, switchTab]);
 
   const startDragX = (
     e: React.PointerEvent,
@@ -152,6 +176,7 @@ const App: React.FC = () => {
         </div>
 
         <main className="flex-1 min-w-0 flex flex-col overflow-hidden">
+          <QueryTabsBar />
           <QueryEditor height={editorHeight} />
           <div
             role="separator"
@@ -215,7 +240,7 @@ const App: React.FC = () => {
           </span>
         </div>
         <span className="font-mono shrink-0">
-          {settings.readOnlyMode ? "仅只读锁定" : "读写安全模式"} · NexoGrip v0.1.2
+          {settings.readOnlyMode ? "仅只读锁定" : "读写安全模式"} · NexoGrip v0.1.4
         </span>
       </footer>
 

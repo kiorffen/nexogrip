@@ -7,10 +7,12 @@ import {
   type AiGenerateResponse,
   type AppSettings,
   type AuditEntry,
+  type ClosedQueryTab,
   type ConnectionProfile,
   type EnvImportResult,
   type LlmProviderId,
   type QueryResult,
+  type QueryTab,
   type SaveConnectionRequest,
   type SchemaSummary,
   type SecretBackend,
@@ -33,6 +35,106 @@ const DEFAULT_SETTINGS: AppSettings = {
   ],
 };
 
+const TABS_STORAGE_KEY = "ng_query_tabs_v1";
+const CLOSED_TABS_STORAGE_KEY = "ng_closed_tabs_v1";
+const MAX_CLOSED_TABS = 20;
+
+function persistClosedTabs(items: ClosedQueryTab[]) {
+  try {
+    window.localStorage.setItem(CLOSED_TABS_STORAGE_KEY, JSON.stringify(items.slice(0, MAX_CLOSED_TABS)));
+  } catch {
+    // 忽略本地存储异常
+  }
+}
+
+function loadClosedTabs(): ClosedQueryTab[] {
+  try {
+    const raw = window.localStorage.getItem(CLOSED_TABS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as ClosedQueryTab[];
+    return Array.isArray(parsed) ? parsed.slice(0, MAX_CLOSED_TABS) : [];
+  } catch {
+    return [];
+  }
+}
+
+let tabCounter = 1;
+
+function nextTabId() {
+  return `tab-${Date.now()}-${tabCounter++}`;
+}
+
+function makeEmptyTab(
+  title: string,
+  connectionId: string | null = null,
+  database: string | null = null,
+  query = ""
+): QueryTab {
+  return {
+    id: nextTabId(),
+    title,
+    connectionId,
+    database,
+    query,
+    queryResult: null,
+    pendingConfirmQuery: null,
+    queryError: null,
+    viewMode: "table",
+  };
+}
+
+function persistTabsMeta(tabs: QueryTab[]) {
+  try {
+    const slim = tabs.map((t) => ({
+      id: t.id,
+      title: t.title,
+      connectionId: t.connectionId,
+      database: t.database,
+      query: t.query,
+      viewMode: t.viewMode,
+    }));
+    window.localStorage.setItem(TABS_STORAGE_KEY, JSON.stringify(slim));
+  } catch {
+    // 忽略本地存储异常
+  }
+}
+
+function loadPersistedTabs(): QueryTab[] {
+  try {
+    const raw = window.localStorage.getItem(TABS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as Array<Partial<QueryTab>>;
+    if (!Array.isArray(parsed) || parsed.length === 0) return [];
+    return parsed.map((p, idx) => ({
+      id: p.id || nextTabId(),
+      title: p.title || `查询 ${idx + 1}`,
+      connectionId: p.connectionId ?? null,
+      database: p.database ?? null,
+      query: p.query ?? "",
+      queryResult: null,
+      pendingConfirmQuery: null,
+      queryError: null,
+      viewMode: p.viewMode === "json" ? "json" : "table",
+    }));
+  } catch {
+    return [];
+  }
+}
+
+function patchActiveTab(
+  state: Pick<AppStore, "tabs" | "activeTabId">,
+  updater: (tab: QueryTab) => Partial<QueryTab>
+): { tabs: QueryTab[]; activeTab: QueryTab | null } {
+  let activeTab: QueryTab | null = null;
+  const tabs = state.tabs.map((t) => {
+    if (t.id !== state.activeTabId) return t;
+    const next = { ...t, ...updater(t) };
+    activeTab = next;
+    return next;
+  });
+  return { tabs, activeTab };
+}
+
 interface AppStore {
   settings: AppSettings;
   connections: ConnectionProfile[];
@@ -40,12 +142,19 @@ interface AppStore {
   activeDatabaseByConn: Record<string, string>;
   schemas: Record<string, SchemaSummary>;
   schemaLoading: boolean;
+
+  tabs: QueryTab[];
+  activeTabId: string;
+  closedTabs: ClosedQueryTab[];
+
+  // 当前激活 Tab 的镜像字段（方便现有组件零入侵读取）
   query: string;
   queryResult: QueryResult | null;
   pendingConfirmQuery: string | null;
-  executing: boolean;
   queryError: string | null;
   viewMode: "table" | "json";
+  executing: boolean;
+
   aiOpen: boolean;
   aiFocusNonce: number;
   aiLoading: boolean;
@@ -65,6 +174,14 @@ interface AppStore {
   setSettingsOpen: (open: boolean) => void;
   openConnectionModal: (conn?: ConnectionProfile | null) => void;
   closeConnectionModal: () => void;
+
+  // 多标签查询会话操作
+  addTab: (opts?: { title?: string; connectionId?: string | null; query?: string }) => void;
+  switchTab: (tabId: string) => Promise<void>;
+  closeTab: (tabId: string) => Promise<void>;
+  renameTab: (tabId: string, title: string) => void;
+  reopenClosedTab: (closedId?: string) => Promise<void>;
+  clearClosedTabs: () => void;
 
   setTheme: (theme: ThemeId) => Promise<void>;
   setSecretBackend: (backend: SecretBackend) => Promise<void>;
@@ -108,6 +225,8 @@ interface AppStore {
 
 let toastTimer: number | undefined;
 
+const INITIAL_TAB = makeEmptyTab("查询 1");
+
 export const useAppStore = create<AppStore>((set, get) => ({
   settings: DEFAULT_SETTINGS,
   connections: [],
@@ -115,12 +234,18 @@ export const useAppStore = create<AppStore>((set, get) => ({
   activeDatabaseByConn: {},
   schemas: {},
   schemaLoading: false,
+
+  tabs: [INITIAL_TAB],
+  activeTabId: INITIAL_TAB.id,
+  closedTabs: loadClosedTabs(),
+
   query: "",
   queryResult: null,
   pendingConfirmQuery: null,
-  executing: false,
   queryError: null,
   viewMode: "table",
+  executing: false,
+
   aiOpen: true,
   aiFocusNonce: 0,
   aiLoading: false,
@@ -153,9 +278,57 @@ export const useAppStore = create<AppStore>((set, get) => ({
         invoke<ConnectionProfile[]>("list_connections"),
       ]);
       applyTheme(settings.theme);
-      set({ settings, connections });
-      if (connections.length > 0) {
-        await get().selectConnection(connections[0].id);
+
+      const savedTabs = loadPersistedTabs().filter(
+        (t) => !t.connectionId || connections.some((c) => c.id === t.connectionId)
+      );
+
+      let tabs: QueryTab[];
+      if (savedTabs.length > 0) {
+        tabs = savedTabs.map((t) =>
+          !t.connectionId && connections[0]
+            ? {
+                ...t,
+                connectionId: connections[0].id,
+                database: connections[0].database || null,
+                query: t.query || DB_KIND_META[connections[0].kind].sample,
+              }
+            : t
+        );
+      } else {
+        const firstConn = connections[0] ?? null;
+        tabs = [
+          makeEmptyTab(
+            "查询 1",
+            firstConn?.id ?? null,
+            firstConn?.database || null,
+            firstConn ? DB_KIND_META[firstConn.kind].sample : ""
+          ),
+        ];
+      }
+
+      const firstTab = tabs[0];
+      const dbMap: Record<string, string> = {};
+      if (firstTab.connectionId && firstTab.database) {
+        dbMap[firstTab.connectionId] = firstTab.database;
+      }
+
+      set({
+        settings,
+        connections,
+        tabs,
+        activeTabId: firstTab.id,
+        activeConnectionId: firstTab.connectionId,
+        activeDatabaseByConn: dbMap,
+        query: firstTab.query,
+        queryResult: firstTab.queryResult,
+        pendingConfirmQuery: firstTab.pendingConfirmQuery,
+        queryError: firstTab.queryError,
+        viewMode: firstTab.viewMode,
+      });
+
+      if (firstTab.connectionId) {
+        await get().refreshSchema(firstTab.connectionId, firstTab.database ?? undefined);
       }
     } catch (e) {
       applyTheme(DEFAULT_SETTINGS.theme);
@@ -163,8 +336,184 @@ export const useAppStore = create<AppStore>((set, get) => ({
     }
   },
 
-  setQuery: (query) => set({ query }),
-  setViewMode: (viewMode) => set({ viewMode }),
+  addTab: (opts) => {
+    const state = get();
+    const curTab = state.tabs.find((t) => t.id === state.activeTabId);
+    const connId = opts?.connectionId !== undefined ? opts.connectionId : state.activeConnectionId;
+    const conn = state.connections.find((c) => c.id === connId);
+    const db =
+      connId && state.activeDatabaseByConn[connId]
+        ? state.activeDatabaseByConn[connId]
+        : conn?.database || curTab?.database || null;
+
+    // 递增标题编号
+    let num = state.tabs.length + 1;
+    while (state.tabs.some((t) => t.title === `查询 ${num}`)) {
+      num += 1;
+    }
+    const newTab = makeEmptyTab(
+      opts?.title || `查询 ${num}`,
+      connId ?? null,
+      db,
+      opts?.query ?? (conn ? DB_KIND_META[conn.kind].sample : "")
+    );
+    const tabs = [...state.tabs, newTab];
+    persistTabsMeta(tabs);
+    set({
+      tabs,
+      activeTabId: newTab.id,
+      activeConnectionId: newTab.connectionId,
+      query: newTab.query,
+      queryResult: null,
+      pendingConfirmQuery: null,
+      queryError: null,
+      viewMode: "table",
+    });
+    if (newTab.connectionId && !state.schemas[newTab.connectionId]) {
+      void get().refreshSchema(newTab.connectionId, newTab.database ?? undefined);
+    }
+  },
+
+  switchTab: async (tabId) => {
+    const state = get();
+    if (tabId === state.activeTabId) return;
+    const target = state.tabs.find((t) => t.id === tabId);
+    if (!target) return;
+
+    const nextDbMap = { ...state.activeDatabaseByConn };
+    if (target.connectionId && target.database) {
+      nextDbMap[target.connectionId] = target.database;
+    }
+
+    const prevConnSchema = target.connectionId ? state.schemas[target.connectionId] : undefined;
+    set({
+      activeTabId: target.id,
+      activeConnectionId: target.connectionId,
+      activeDatabaseByConn: nextDbMap,
+      query: target.query,
+      queryResult: target.queryResult,
+      pendingConfirmQuery: target.pendingConfirmQuery,
+      queryError: target.queryError,
+      viewMode: target.viewMode,
+    });
+
+    if (
+      target.connectionId &&
+      (!prevConnSchema || (target.database && prevConnSchema.database !== target.database))
+    ) {
+      await get().refreshSchema(target.connectionId, target.database ?? undefined);
+    }
+  },
+
+  closeTab: async (tabId) => {
+    const state = get();
+    if (state.tabs.length <= 1) return;
+    const idx = state.tabs.findIndex((t) => t.id === tabId);
+    if (idx === -1) return;
+    const closing = state.tabs[idx];
+    const tabs = state.tabs.filter((t) => t.id !== tabId);
+    persistTabsMeta(tabs);
+
+    // 保留最近关闭的非空查询标签（最多 20 条，持久化可重启找回）
+    let closedTabs = state.closedTabs;
+    if (closing.query.trim().length > 0) {
+      const entry: ClosedQueryTab = {
+        id: `closed-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        title: closing.title,
+        connectionId: closing.connectionId,
+        database: closing.database,
+        query: closing.query,
+        viewMode: closing.viewMode,
+        closedAt: new Date().toISOString(),
+      };
+      closedTabs = [entry, ...closedTabs].slice(0, MAX_CLOSED_TABS);
+      persistClosedTabs(closedTabs);
+    }
+
+    if (state.activeTabId === tabId) {
+      const nextTab = tabs[Math.max(0, idx - 1)];
+      set({ tabs, closedTabs });
+      await get().switchTab(nextTab.id);
+    } else {
+      set({ tabs, closedTabs });
+    }
+  },
+
+  reopenClosedTab: async (closedId) => {
+    const state = get();
+    if (state.closedTabs.length === 0) {
+      get().setToast("暂无已关闭的查询标签");
+      return;
+    }
+    const target = closedId
+      ? state.closedTabs.find((c) => c.id === closedId)
+      : state.closedTabs[0];
+    if (!target) return;
+
+    const closedTabs = state.closedTabs.filter((c) => c.id !== target.id);
+    persistClosedTabs(closedTabs);
+
+    const validConnId =
+      target.connectionId && state.connections.some((c) => c.id === target.connectionId)
+        ? target.connectionId
+        : state.activeConnectionId;
+
+    const restored: QueryTab = {
+      id: nextTabId(),
+      title: target.title,
+      connectionId: validConnId,
+      database: target.database,
+      query: target.query,
+      queryResult: null,
+      pendingConfirmQuery: null,
+      queryError: null,
+      viewMode: target.viewMode,
+    };
+
+    const tabs = [...state.tabs, restored];
+    persistTabsMeta(tabs);
+    set({
+      tabs,
+      closedTabs,
+      activeTabId: restored.id,
+      activeConnectionId: restored.connectionId,
+      query: restored.query,
+      queryResult: null,
+      pendingConfirmQuery: null,
+      queryError: null,
+      viewMode: restored.viewMode,
+    });
+    if (restored.connectionId) {
+      await get().refreshSchema(restored.connectionId, restored.database ?? undefined);
+    }
+    get().setToast(`已恢复标签：${restored.title}`);
+  },
+
+  clearClosedTabs: () => {
+    persistClosedTabs([]);
+    set({ closedTabs: [] });
+  },
+
+  renameTab: (tabId, title) => {
+    const clean = title.trim();
+    if (!clean) return;
+    const tabs = get().tabs.map((t) => (t.id === tabId ? { ...t, title: clean } : t));
+    persistTabsMeta(tabs);
+    set({ tabs });
+  },
+
+  setQuery: (query) => {
+    const { tabs } = patchActiveTab(get(), () => ({ query }));
+    persistTabsMeta(tabs);
+    set({ tabs, query });
+  },
+
+  setViewMode: (viewMode) => {
+    const { tabs } = patchActiveTab(get(), () => ({ viewMode }));
+    persistTabsMeta(tabs);
+    set({ tabs, viewMode });
+  },
+
   toggleAiOpen: () => set((s) => ({ aiOpen: !s.aiOpen })),
   focusAiCopilot: () => set((s) => ({ aiOpen: true, aiFocusNonce: s.aiFocusNonce + 1 })),
   setSettingsOpen: (settingsOpen) => {
@@ -241,7 +590,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
       setActive: params.setActive,
     });
     set({ settings: next });
-    get().setToast(`已保存 ${params.provider.toUpperCase()} 配置（Key 存 macOS 钥匙串）`);
+    get().setToast(`已保存 ${params.provider.toUpperCase()} 配置`);
   },
 
   testLlmProvider: async (params) => {
@@ -256,21 +605,40 @@ export const useAppStore = create<AppStore>((set, get) => ({
   selectConnection: async (id) => {
     const conn = get().connections.find((c) => c.id === id);
     if (!conn) return;
-    const dbOverride = get().activeDatabaseByConn[id];
+    const dbOverride = get().activeDatabaseByConn[id] || conn.database || null;
+    const sample = DB_KIND_META[conn.kind].sample;
+    const { tabs } = patchActiveTab(get(), () => ({
+      connectionId: id,
+      database: dbOverride,
+      query: sample,
+      queryResult: null,
+      pendingConfirmQuery: null,
+      queryError: null,
+    }));
+    persistTabsMeta(tabs);
     set({
+      tabs,
       activeConnectionId: id,
-      query: DB_KIND_META[conn.kind].sample,
+      query: sample,
       queryResult: null,
       pendingConfirmQuery: null,
       queryError: null,
     });
-    await get().refreshSchema(id, dbOverride);
+    await get().refreshSchema(id, dbOverride ?? undefined);
   },
 
   switchDatabase: async (database) => {
     const id = get().activeConnectionId;
     if (!id) return;
+    const { tabs } = patchActiveTab(get(), () => ({
+      database,
+      queryResult: null,
+      pendingConfirmQuery: null,
+      queryError: null,
+    }));
+    persistTabsMeta(tabs);
     set((s) => ({
+      tabs,
       activeDatabaseByConn: { ...s.activeDatabaseByConn, [id]: database },
       queryResult: null,
       pendingConfirmQuery: null,
@@ -316,9 +684,23 @@ export const useAppStore = create<AppStore>((set, get) => ({
   deleteConnection: async (id) => {
     await invoke("delete_connection", { id });
     const connections = await invoke<ConnectionProfile[]>("list_connections");
-    const nextActive = get().activeConnectionId === id ? connections[0]?.id ?? null : get().activeConnectionId;
-    set({ connections, activeConnectionId: nextActive });
-    get().setToast("已删除连接与钥匙串凭据");
+    const fallbackConn = connections[0] ?? null;
+    const tabs = get().tabs.map((t) =>
+      t.connectionId === id
+        ? {
+            ...t,
+            connectionId: fallbackConn?.id ?? null,
+            database: fallbackConn?.database || null,
+            queryResult: null,
+            pendingConfirmQuery: null,
+            queryError: null,
+          }
+        : t
+    );
+    persistTabsMeta(tabs);
+    const nextActive = get().activeConnectionId === id ? fallbackConn?.id ?? null : get().activeConnectionId;
+    set({ tabs, connections, activeConnectionId: nextActive });
+    get().setToast("已删除连接与凭据");
     if (nextActive) await get().refreshSchema(nextActive);
   },
 
@@ -347,24 +729,29 @@ export const useAppStore = create<AppStore>((set, get) => ({
         query,
         databaseOverride: get().activeDatabaseByConn[activeConnectionId] ?? null,
       });
-      set({
+      const qr: QueryResult = {
+        columns: [],
+        rows: [],
+        affectedRows: null,
+        elapsedMs: 0,
+        message: decision.estimatedRows != null
+          ? `${decision.reason}（预计影响 ${decision.estimatedRows} 行）`
+          : decision.reason,
+        security: decision,
+        needsConfirmation: decision.requiresConfirmation,
+      };
+      const pending = decision.requiresConfirmation ? query : null;
+      const { tabs } = patchActiveTab(get(), () => ({
         queryError: null,
-        pendingConfirmQuery: decision.requiresConfirmation ? query : null,
-        queryResult: {
-          columns: [],
-          rows: [],
-          affectedRows: null,
-          elapsedMs: 0,
-          message: decision.estimatedRows != null
-            ? `${decision.reason}（预计影响 ${decision.estimatedRows} 行）`
-            : decision.reason,
-          security: decision,
-          needsConfirmation: decision.requiresConfirmation,
-        },
-      });
+        pendingConfirmQuery: pending,
+        queryResult: qr,
+      }));
+      set({ tabs, queryError: null, pendingConfirmQuery: pending, queryResult: qr });
       return decision;
     } catch (e) {
-      set({ queryError: String(e) });
+      const msg = String(e);
+      const { tabs } = patchActiveTab(get(), () => ({ queryError: msg }));
+      set({ tabs, queryError: msg });
       return null;
     }
   },
@@ -377,8 +764,13 @@ export const useAppStore = create<AppStore>((set, get) => ({
       return;
     }
     if (!targetQuery) return;
-    if (overrideQuery) set({ query: overrideQuery });
+    if (overrideQuery) {
+      const { tabs } = patchActiveTab(get(), () => ({ query: overrideQuery }));
+      persistTabsMeta(tabs);
+      set({ tabs, query: overrideQuery });
+    }
 
+    const runTabId = get().activeTabId;
     set({ executing: true, queryError: null });
     try {
       const res = await invoke<QueryResult>("execute_query", {
@@ -389,10 +781,26 @@ export const useAppStore = create<AppStore>((set, get) => ({
         source,
         overrideConfirmText: overrideConfirmText ?? null,
       });
+      const pending = res.needsConfirmation ? targetQuery : null;
+      const tabs = get().tabs.map((t) =>
+        t.id === runTabId
+          ? {
+              ...t,
+              queryResult: res,
+              pendingConfirmQuery: pending,
+              queryError: null,
+              database: res.switchedDatabase ?? t.database,
+            }
+          : t
+      );
+      persistTabsMeta(tabs);
+      const stillActive = get().activeTabId === runTabId;
       set({
-        queryResult: res,
+        tabs,
         executing: false,
-        pendingConfirmQuery: res.needsConfirmation ? targetQuery : null,
+        ...(stillActive
+          ? { queryResult: res, pendingConfirmQuery: pending, queryError: null }
+          : {}),
       });
       if (res.switchedDatabase) {
         set((s) => ({
@@ -408,11 +816,20 @@ export const useAppStore = create<AppStore>((set, get) => ({
         void get().refreshSchema(activeConnectionId);
       }
     } catch (e) {
-      set({ executing: false, queryError: String(e) });
+      const msg = String(e);
+      const tabs = get().tabs.map((t) => (t.id === runTabId ? { ...t, queryError: msg } : t));
+      const stillActive = get().activeTabId === runTabId;
+      set({ tabs, executing: false, ...(stillActive ? { queryError: msg } : {}) });
     }
   },
 
-  dismissPendingGuard: () => set({ pendingConfirmQuery: null, queryResult: null }),
+  dismissPendingGuard: () => {
+    const { tabs } = patchActiveTab(get(), () => ({
+      pendingConfirmQuery: null,
+      queryResult: null,
+    }));
+    set({ tabs, pendingConfirmQuery: null, queryResult: null });
+  },
 
   sendAiPrompt: async (prompt) => {
     const trimmed = prompt.trim();
@@ -443,7 +860,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
         await get().selectConnection(res.targetConnectionId);
       }
       if (res.query) {
-        set({ query: res.query });
+        get().setQuery(res.query);
       }
 
       const botItem: UiChatItem = {

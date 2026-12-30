@@ -43,7 +43,7 @@
   - **GLM（智谱）**：`glm-5.4`、`glm-5.3-flash`、`glm-5-turbo`、`glm-5`
   - **通义千问（Qwen）**：`qwen3.6-plus`、`qwen3.6-flash`、`qwen3.8-max`、`qwen3-coder-plus`、`qwen3-coder-flash`
 - **打磨过的原生交互细节**
-  - **方案 A 三栏布局**：左栏连接与 Schema 树、中栏 CodeMirror 6 编辑器与表格/JSON 双视图、右栏可折叠 AI 副驾驶，**三处边界均支持拖拽调宽/调高与双击复位**；
+  - **方案 A 三栏布局 + 多查询标签页（Query Tabs）**：支持新建多个独立查询标签（`⌘T` / `⌘W` / `⌘⇧T` 撤销关闭 / `⌘1~9` / 双击重命名），支持从右侧历史菜单找回最近关闭的 20 个标签；每个标签独立绑定连接、库、语句与结果集；AI 卡片支持一键在「新标签」打开；左栏/编辑器/右栏三处边界均可拖拽调尺寸并双击复位；
   - **智能输入补全**：MySQL/PG 原生库名、表名、字段名（`库.` / `表.`）与方言关键词补全；Redis/Mongo/ES 轻量命令与字段补全；
   - **AI 副驾驶细节**：`⌘K` 一键展开聚焦、一体化**自适应拉伸**输入框（`⌘↵` 发送防中文误触）、生成 SQL 自动多行轻格式化与折叠/复制；
   - **四套哑光几何主题**：石板青（默认）、炭墨松绿、暖陶灰黑、浅岩极简（浅色），纯矢量 Logo 随主题自适应。
@@ -60,7 +60,7 @@
 
 ## 下载安装
 
-前往 [Releases](https://github.com/kiorffen/nexogrip/releases) 下载最新 Apple Silicon 安装包 `NexoGrip_0.1.2_aarch64.dmg`。
+前往 [Releases](https://github.com/kiorffen/nexogrip/releases) 下载最新 Apple Silicon 安装包 `NexoGrip_0.1.4_aarch64.dmg`。
 
 > 首次打开若 macOS 提示“未验证的开发者”，请右键应用选择「打开」或在「系统设置 → 隐私与安全性」中放行。
 

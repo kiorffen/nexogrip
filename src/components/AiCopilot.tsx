@@ -113,6 +113,7 @@ export const AiCopilot: React.FC<AiCopilotProps> = ({ width }) => {
     aiFocusNonce,
     sendAiPrompt,
     setQuery,
+    addTab,
     executeQuery,
     setSettingsOpen,
   } = useAppStore();
@@ -185,7 +186,10 @@ export const AiCopilot: React.FC<AiCopilotProps> = ({ width }) => {
             color: "var(--fg)",
           }}
         >
-          <span>尚未配置 {llmName} API Key</span>
+          <div className="min-w-0">
+            <div className="font-medium">尚未配置 {llmName} API Key</div>
+            <div className="text-[10.5px] opacity-75">旧版升级请点此 → 从钥匙串一键迁移</div>
+          </div>
           <ArrowUp size={13} className="rotate-45" style={{ color: "var(--accent)" }} />
         </button>
       )}
@@ -263,6 +267,24 @@ export const AiCopilot: React.FC<AiCopilotProps> = ({ width }) => {
                 <>
                   <QueryCodeBlock code={m.query} />
                   <div className="flex items-center justify-end gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        addTab({
+                          connectionId: m.targetConnectionId ?? activeConnectionId,
+                          query: m.query!,
+                        })
+                      }
+                      title="在新建标签页中打开"
+                      className="matte-btn h-6 px-2 rounded border text-[11px] cursor-pointer"
+                      style={{
+                        backgroundColor: "var(--surface)",
+                        borderColor: "var(--border)",
+                        color: "var(--fg-muted)",
+                      }}
+                    >
+                      新标签
+                    </button>
                     <button
                       type="button"
                       onClick={() => setQuery(m.query!)}

@@ -77,6 +77,28 @@ export interface QueryResult {
   switchedDatabase?: string | null;
 }
 
+export interface QueryTab {
+  id: string;
+  title: string;
+  connectionId: string | null;
+  database: string | null;
+  query: string;
+  queryResult: QueryResult | null;
+  pendingConfirmQuery: string | null;
+  queryError: string | null;
+  viewMode: "table" | "json";
+}
+
+export interface ClosedQueryTab {
+  id: string;
+  title: string;
+  connectionId: string | null;
+  database: string | null;
+  query: string;
+  viewMode: "table" | "json";
+  closedAt: string;
+}
+
 export interface LlmProviderConfig {
   provider: LlmProviderId;
   baseUrl: string;

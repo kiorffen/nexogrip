@@ -43,7 +43,7 @@ Most AI database clients ship on Electron (150–250 MB bundles, heavy RAM footp
   - **GLM (Zhipu)**: `glm-5.4`, `glm-5.3-flash`, `glm-5-turbo`, `glm-5`
   - **Qwen (DashScope)**: `qwen3.6-plus`, `qwen3.6-flash`, `qwen3.8-max`, `qwen3-coder-plus`, `qwen3-coder-flash`
 - **Thoughtful Native Craft**
-  - Resizable three-pane workspace (connections/schema tree, CodeMirror 6 + table/JSON results, collapsible AI copilot) with double-click reset and persisted sizes;
+  - Resizable three-pane workspace with **multi-tab query sessions** (`⌘T` / `⌘W` / `⌘⇧T` reopen closed / `⌘1–9`, double-click rename) and a recent-closed history menu (persists up to 20 tabs); each tab keeps its own connection, database, query, and result set; AI cards can open directly in a new tab;
   - Context-aware autocomplete for MySQL/PostgreSQL (`db.`, `table.`, keywords) and lightweight completion for Redis/MongoDB/ES;
   - `⌘K` focuses the AI copilot, auto-growing input card with `⌘↵` send (IME-safe), collapsible formatted SQL previews with one-click copy;
   - **4 matte geometric themes**: Slate Teal (default), Sage Charcoal, Warm Clay, and Mono Paper (light).
@@ -60,7 +60,7 @@ Most AI database clients ship on Electron (150–250 MB bundles, heavy RAM footp
 
 ## Installation
 
-Download `NexoGrip_0.1.2_aarch64.dmg` from [Releases](https://github.com/kiorffen/nexogrip/releases).
+Download `NexoGrip_0.1.4_aarch64.dmg` from [Releases](https://github.com/kiorffen/nexogrip/releases).
 
 > On first launch, if macOS warns about an unidentified developer, right-click the app and choose **Open** (or allow it in **System Settings → Privacy & Security**).
 
