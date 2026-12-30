@@ -6,6 +6,7 @@ mod llm;
 mod models;
 mod security;
 mod storage;
+mod vault;
 
 use commands::AppState;
 use std::collections::HashMap;
@@ -37,6 +38,7 @@ pub fn run() {
             commands::execute_query,
             commands::ai_generate,
             commands::list_audits,
+            commands::migrate_keychain_to_vault,
         ])
         .run(tauri::generate_context!())
         .expect("启动 NexoGrip 桌面应用失败");

@@ -215,7 +215,7 @@ const App: React.FC = () => {
           </span>
         </div>
         <span className="font-mono shrink-0">
-          {settings.readOnlyMode ? "仅只读锁定" : "读写安全模式"} · NexoGrip v0.1.1
+          {settings.readOnlyMode ? "仅只读锁定" : "读写安全模式"} · NexoGrip v0.1.2
         </span>
       </footer>
 

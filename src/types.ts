@@ -84,12 +84,15 @@ export interface LlmProviderConfig {
   hasApiKey: boolean;
 }
 
+export type SecretBackend = "vault" | "keychain";
+
 export interface AppSettings {
   theme: ThemeId;
   readOnlyMode: boolean;
   activeProvider: LlmProviderId;
   providers: LlmProviderConfig[];
   defaultLimit: number;
+  secretBackend: SecretBackend;
 }
 
 export interface AiChatMessage {

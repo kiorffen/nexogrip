@@ -13,6 +13,7 @@ import {
   type QueryResult,
   type SaveConnectionRequest,
   type SchemaSummary,
+  type SecretBackend,
   type SecurityDecision,
   type ThemeId,
   type UiChatItem,
@@ -23,6 +24,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   readOnlyMode: false,
   activeProvider: "deepseek",
   defaultLimit: 50,
+  secretBackend: "vault",
   providers: [
     { provider: "deepseek", baseUrl: "https://api.deepseek.com/v1", model: "deepseek-flash", hasApiKey: false },
     { provider: "kimi", baseUrl: "https://api.moonshot.cn/v1", model: "kimi-k3.2-flash", hasApiKey: false },
@@ -65,6 +67,8 @@ interface AppStore {
   closeConnectionModal: () => void;
 
   setTheme: (theme: ThemeId) => Promise<void>;
+  setSecretBackend: (backend: SecretBackend) => Promise<void>;
+  migrateKeychainToVault: () => Promise<number>;
   toggleReadOnlyMode: () => Promise<void>;
   setActiveProvider: (provider: LlmProviderId) => Promise<void>;
   saveLlmProvider: (params: {
@@ -181,6 +185,31 @@ export const useAppStore = create<AppStore>((set, get) => ({
     } catch (e) {
       get().setToast(`保存主题失败：${String(e)}`);
     }
+  },
+
+  setSecretBackend: async (secretBackend) => {
+    try {
+      const next = await invoke<AppSettings>("update_settings", { secretBackend });
+      set({ settings: next });
+      get().setToast(
+        secretBackend === "vault"
+          ? "已切换为「本地加密保险箱」（免 macOS 密码弹窗）"
+          : "已切换为「macOS 钥匙串」"
+      );
+    } catch (e) {
+      get().setToast(`切换存储方式失败：${String(e)}`);
+    }
+  },
+
+  migrateKeychainToVault: async () => {
+    const count = await invoke<number>("migrate_keychain_to_vault");
+    const [settings, connections] = await Promise.all([
+      invoke<AppSettings>("get_settings"),
+      invoke<ConnectionProfile[]>("list_connections"),
+    ]);
+    set({ settings, connections });
+    get().setToast(`已迁移 ${count} 条凭据至本地加密保险箱，后续不再弹钥匙串`);
+    return count;
   },
 
   toggleReadOnlyMode: async () => {

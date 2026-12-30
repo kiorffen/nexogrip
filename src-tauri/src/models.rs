@@ -210,6 +210,19 @@ pub struct LlmProviderConfig {
     pub has_api_key: bool,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum SecretBackend {
+    Vault,
+    Keychain,
+}
+
+impl Default for SecretBackend {
+    fn default() -> Self {
+        SecretBackend::Vault
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
@@ -218,6 +231,8 @@ pub struct AppSettings {
     pub active_provider: LlmProviderId,
     pub providers: Vec<LlmProviderConfig>,
     pub default_limit: u32,
+    #[serde(default)]
+    pub secret_backend: SecretBackend,
 }
 
 impl Default for AppSettings {
@@ -243,6 +258,7 @@ impl Default for AppSettings {
             active_provider: LlmProviderId::Deepseek,
             providers,
             default_limit: 50,
+            secret_backend: SecretBackend::Vault,
         }
     }
 }

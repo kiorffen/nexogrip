@@ -26,6 +26,7 @@ interface SidebarProps {
 
 export const Sidebar: React.FC<SidebarProps> = ({ width }) => {
   const {
+    settings,
     connections,
     activeConnectionId,
     activeDatabaseByConn,
@@ -320,7 +321,9 @@ export const Sidebar: React.FC<SidebarProps> = ({ width }) => {
           color: "var(--fg-subtle)",
         }}
       >
-        <span className="truncate">凭据仅存 macOS Keychain</span>
+        <span className="truncate">
+          {settings.secretBackend === "keychain" ? "凭据存 macOS Keychain" : "凭据存本地加密保险箱"}
+        </span>
         <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: "var(--ok)" }} />
       </div>
     </aside>

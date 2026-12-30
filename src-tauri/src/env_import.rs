@@ -41,16 +41,16 @@ pub fn import_from_env_file(storage: &Storage, file_path: &str) -> Result<EnvImp
                     c.kind == profile.kind && c.host == profile.host && c.port == profile.port && c.database == profile.database
                 }) {
                     if let Some(pw) = password.filter(|s| !s.is_empty()) {
-                        keychain::set_secret(&keychain::db_secret_key(&existing[idx].id), &pw)?;
+                        storage.set_secret(&keychain::db_secret_key(&existing[idx].id), &pw)?;
                         existing[idx].has_password = true;
                     }
                     skipped.push(format!("{}（已存在，已刷新凭据）", profile.name));
                 } else {
-                    if let Some(pw) = password.filter(|s| !s.is_empty()) {
-                        keychain::set_secret(&keychain::db_secret_key(&profile.id), &pw)?;
-                    }
                     let mut p = profile;
-                    p.has_password = keychain::has_secret(&keychain::db_secret_key(&p.id));
+                    if let Some(pw) = password.filter(|s| !s.is_empty()) {
+                        storage.set_secret(&keychain::db_secret_key(&p.id), &pw)?;
+                        p.has_password = true;
+                    }
                     existing.push(p.clone());
                     imported.push(p);
                 }

@@ -36,6 +36,7 @@ pub fn delete_secret(account: &str) -> Result<(), String> {
     }
 }
 
+#[allow(dead_code)]
 pub fn has_secret(account: &str) -> bool {
     get_secret(account).ok().flatten().is_some()
 }

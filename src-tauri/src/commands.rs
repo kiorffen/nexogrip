@@ -5,6 +5,7 @@ use crate::llm;
 use crate::models::{
     AiChatMessage, AiGenerateResponse, AppSettings, AuditEntry, ConnectionProfile, EnvImportResult,
     LlmProviderConfig, LlmProviderId, QueryResult, RiskLevel, SaveConnectionRequest, SchemaSummary,
+    SecretBackend,
 };
 use crate::security;
 use crate::storage::Storage;
@@ -33,6 +34,7 @@ pub fn update_settings(
     read_only_mode: Option<bool>,
     active_provider: Option<LlmProviderId>,
     default_limit: Option<u32>,
+    secret_backend: Option<SecretBackend>,
 ) -> Result<AppSettings, String> {
     let mut settings = state.storage.load_settings()?;
     if let Some(t) = theme {
@@ -47,8 +49,16 @@ pub fn update_settings(
     if let Some(lim) = default_limit {
         settings.default_limit = lim.clamp(5, 500);
     }
+    if let Some(sb) = secret_backend {
+        settings.secret_backend = sb;
+    }
     state.storage.save_settings(&settings)?;
     state.storage.load_settings()
+}
+
+#[tauri::command]
+pub fn migrate_keychain_to_vault(state: State<'_, AppState>) -> Result<usize, String> {
+    state.storage.migrate_keychain_to_vault()
 }
 
 #[tauri::command]
@@ -75,9 +85,15 @@ pub fn save_llm_provider(
     if let Some(k) = api_key {
         let trimmed = k.trim();
         if trimmed.is_empty() {
-            keychain::delete_secret(provider.key_name())?;
+            state.storage.delete_secret(provider.key_name())?;
+            if let Some(cfg) = settings.providers.iter_mut().find(|p| p.provider == provider) {
+                cfg.has_api_key = false;
+            }
         } else {
-            keychain::set_secret(provider.key_name(), trimmed)?;
+            state.storage.set_secret(provider.key_name(), trimmed)?;
+            if let Some(cfg) = settings.providers.iter_mut().find(|p| p.provider == provider) {
+                cfg.has_api_key = true;
+            }
         }
     }
     if set_active {
@@ -98,7 +114,9 @@ pub async fn test_llm_provider(
     let _ = &state;
     let key = match api_key.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
         Some(k) => k,
-        None => keychain::get_secret(provider.key_name())?
+        None => state
+            .storage
+            .get_secret(provider.key_name())?
             .ok_or_else(|| "尚未配置该模型的 API Key".to_string())?,
     };
     let cfg = LlmProviderConfig {
@@ -128,11 +146,19 @@ pub fn save_connection(
         .map(|c| c.created_at.clone())
         .unwrap_or_else(|| Utc::now().to_rfc3339());
 
+    let mut has_password = list
+        .iter()
+        .find(|c| c.id == id)
+        .map(|c| c.has_password)
+        .unwrap_or(false);
+
     if let Some(pw) = req.password {
         if pw.is_empty() {
-            keychain::delete_secret(&keychain::db_secret_key(&id))?;
+            state.storage.delete_secret(&keychain::db_secret_key(&id))?;
+            has_password = false;
         } else {
-            keychain::set_secret(&keychain::db_secret_key(&id), &pw)?;
+            state.storage.set_secret(&keychain::db_secret_key(&id), &pw)?;
+            has_password = true;
         }
     }
 
@@ -145,7 +171,7 @@ pub fn save_connection(
         username: req.username.trim().to_string(),
         database: req.database.trim().to_string(),
         extra: req.extra.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
-        has_password: keychain::has_secret(&keychain::db_secret_key(&id)),
+        has_password: state.storage.has_secret_fast(&keychain::db_secret_key(&id), has_password),
         created_at,
     };
 
@@ -162,7 +188,7 @@ pub fn save_connection(
 pub fn delete_connection(state: State<'_, AppState>, id: String) -> Result<(), String> {
     let mut list = state.storage.load_connections()?;
     list.retain(|c| c.id != id);
-    let _ = keychain::delete_secret(&keychain::db_secret_key(&id));
+    let _ = state.storage.delete_secret(&keychain::db_secret_key(&id));
     state.storage.save_connections(&list)
 }
 
@@ -177,7 +203,7 @@ pub fn import_env_connections(
 #[tauri::command]
 pub async fn test_connection(state: State<'_, AppState>, id: String) -> Result<String, String> {
     let profile = find_connection(&state.storage, &id)?;
-    let pw = keychain::get_secret(&keychain::db_secret_key(&profile.id))?;
+    let pw = state.storage.get_secret(&keychain::db_secret_key(&profile.id))?;
     drivers::test_connection(&profile, pw).await
 }
 
@@ -191,7 +217,7 @@ pub async fn fetch_schema(
     if let Some(db) = database_override.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
         profile.database = db;
     }
-    let pw = keychain::get_secret(&keychain::db_secret_key(&profile.id))?;
+    let pw = state.storage.get_secret(&keychain::db_secret_key(&profile.id))?;
     let summary = drivers::fetch_schema(&profile, pw).await?;
     state
         .schema_cache
@@ -215,7 +241,7 @@ pub async fn inspect_query_security(
     let settings = state.storage.load_settings()?;
     let mut decision = security::evaluate_query(&profile.kind, &query, settings.read_only_mode, settings.default_limit);
     if decision.level == RiskLevel::L3 && decision.allowed {
-        let pw = keychain::get_secret(&keychain::db_secret_key(&profile.id))?;
+        let pw = state.storage.get_secret(&keychain::db_secret_key(&profile.id))?;
         decision.estimated_rows = drivers::estimate_rows(&profile, pw, &query).await;
     }
     Ok(decision)
@@ -237,7 +263,7 @@ pub async fn execute_query(
     }
     let settings = state.storage.load_settings()?;
     let mut decision = security::evaluate_query(&profile.kind, &query, settings.read_only_mode, settings.default_limit);
-    let pw = keychain::get_secret(&keychain::db_secret_key(&profile.id))?;
+    let pw = state.storage.get_secret(&keychain::db_secret_key(&profile.id))?;
     let is_manual = source.as_deref().unwrap_or("manual") != "ai";
     let mut used_l4_override = false;
 
@@ -374,7 +400,9 @@ pub async fn ai_generate(
         .iter()
         .find(|p| p.provider == settings.active_provider)
         .ok_or_else(|| "未找到当前激活的模型供应商配置".to_string())?;
-    let api_key = keychain::get_secret(cfg.provider.key_name())?
+    let api_key = state
+        .storage
+        .get_secret(cfg.provider.key_name())?
         .ok_or_else(|| format!("尚未为 {:?} 配置 API Key，请先点击顶栏 Key 图标配置。", cfg.provider))?;
 
     let connections = state.storage.load_connections()?;

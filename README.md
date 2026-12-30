@@ -34,7 +34,7 @@
   - `L3`（`INSERT` / 带 `WHERE` 的 `UPDATE`/`DELETE` / 写命令）强制预检影响行数并弹窗人工确认后执行，记录至本地 SQLite 审计库；
   - `L4`（`DROP` / `TRUNCATE` / 无 `WHERE` 或 `WHERE 1=1` 删改 / `FLUSHALL` / `KEYS *` / `DELETE /*`）**AI 通道硬拦截**；**手动编辑器通道**（非只读锁下）支持输入目标表名 / `CONFIRM` 二次确认放行并强制写 `OVERRIDE_OK` 审计日志。
 - **凭据零泄漏**
-  - 所有数据库密码与大模型 API Key 仅加密保存于 **macOS Keychain**（`keyring`）；
+  - 所有数据库密码与大模型 API Key 默认存放在本地 **AES-256-GCM 加密保险箱**（`vault.enc`，`0600` 仅本人可读权限），解决未签名 macOS 应用每次更新反复弹 Keychain 密码框的问题；设置中可随时切回 **macOS Keychain** 或一键从旧钥匙串迁移；
   - 发给大模型的上下文仅含蒸馏后的 Schema 摘要（表/字段/索引名），不含密码、连接串或主机地址；
   - 支持一键脱敏导入本地 `.env` / `env.sh`（兼容单行多 `export` 变量与 `$VAR` 展开）。
 - **开箱即用 4 家最新大模型（OpenAI 兼容协议）**
@@ -60,7 +60,7 @@
 
 ## 下载安装
 
-前往 [Releases](https://github.com/kiorffen/nexogrip/releases) 下载最新 Apple Silicon 安装包 `NexoGrip_0.1.1_aarch64.dmg`。
+前往 [Releases](https://github.com/kiorffen/nexogrip/releases) 下载最新 Apple Silicon 安装包 `NexoGrip_0.1.2_aarch64.dmg`。
 
 > 首次打开若 macOS 提示“未验证的开发者”，请右键应用选择「打开」或在「系统设置 → 隐私与安全性」中放行。
 

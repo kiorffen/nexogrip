@@ -1,7 +1,7 @@
 {
   "name": "nexogrip",
   "private": true,
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "NexoGrip — 轻量级 macOS 多库 AI 客户端（Tauri v2 + Rust + React 19）",
   "type": "module",
   "scripts": {

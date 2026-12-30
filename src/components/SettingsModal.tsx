@@ -13,6 +13,8 @@ export const SettingsModal: React.FC = () => {
     audits,
     setSettingsOpen,
     setTheme,
+    setSecretBackend,
+    migrateKeychainToVault,
     saveLlmProvider,
     testLlmProvider,
     loadAudits,
@@ -258,6 +260,73 @@ export const SettingsModal: React.FC = () => {
                 }}
               >
                 脱敏承诺：NexoGrip 仅向大模型发送蒸馏后的表/字段/索引名摘要；数据库连接密码、主机地址与 API Key 永不进入 Prompt、日志或配置文件。
+              </div>
+
+              {/* 凭据存储方式（默认本地加密保险箱，免未签名 macOS 钥匙串反复弹窗） */}
+              <div
+                className="rounded-lg border p-2.5 space-y-2"
+                style={{
+                  backgroundColor: "var(--surface)",
+                  borderColor: "var(--border)",
+                }}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11.5px] font-medium" style={{ color: "var(--fg)" }}>
+                    凭据存储方式
+                  </span>
+                  <div className="flex items-center gap-1">
+                    {(
+                      [
+                        ["vault", "本地加密保险箱（免弹窗）"],
+                        ["keychain", "macOS 钥匙串"],
+                      ] as const
+                    ).map(([mode, label]) => {
+                      const active = settings.secretBackend === mode;
+                      return (
+                        <button
+                          key={mode}
+                          type="button"
+                          onClick={() => void setSecretBackend(mode)}
+                          className="matte-btn h-6 px-2 rounded border text-[11px] cursor-pointer"
+                          style={{
+                            backgroundColor: active ? "var(--card-hover)" : "transparent",
+                            borderColor: active ? "var(--accent)" : "var(--border)",
+                            color: active ? "var(--fg)" : "var(--fg-muted)",
+                          }}
+                        >
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]" style={{ color: "var(--fg-subtle)" }}>
+                  <span>使用 AES-256-GCM 加密（0600 权限），升级新版不弹登录密码框。</span>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={async () => {
+                      setBusy(true);
+                      setStatus(null);
+                      try {
+                        const cnt = await migrateKeychainToVault();
+                        setStatus(`已迁移 ${cnt} 条旧钥匙串凭据至本地加密保险箱`);
+                      } catch (e) {
+                        setStatus(`迁移失败：${String(e)}`);
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                    className="matte-btn h-6 px-2 rounded border cursor-pointer shrink-0 disabled:opacity-45"
+                    style={{
+                      backgroundColor: "var(--card)",
+                      borderColor: "var(--border)",
+                      color: "var(--fg-muted)",
+                    }}
+                  >
+                    从钥匙串一键迁移
+                  </button>
+                </div>
               </div>
 
               {status && (

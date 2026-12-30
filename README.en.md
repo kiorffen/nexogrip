@@ -34,7 +34,7 @@ Most AI database clients ship on Electron (150–250 MB bundles, heavy RAM footp
   - `L3` bounded writes trigger row-count estimation, explicit human confirmation, and local SQLite auditing;
   - `L4` destructive commands (`DROP`, `TRUNCATE`, unbounded `DELETE`/`UPDATE`, `FLUSHALL`, `KEYS *`, `DELETE /*`) are **hard-blocked for AI execution**; in the **manual editor** (when not read-only locked), you can explicitly type the target table name / `CONFIRM` to execute with forced `OVERRIDE_OK` auditing.
 - **Zero-Leak Credential Handling**
-  - All database passwords and LLM API keys are stored exclusively in **macOS Keychain** (`keyring`);
+  - All database passwords and LLM API keys default to a local **AES-256-GCM encrypted vault** (`vault.enc`, `0600` owner-only permissions) so unsigned macOS builds never spam Keychain prompts across updates; you can switch back to **macOS Keychain** or run one-click migration in Settings;
   - Only distilled schema summaries are sent to LLMs — never passwords, hosts, or URIs;
   - Supports sanitized `.env` / `env.sh` import (including multi-assignment `export` lines and `$VAR` expansion).
 - **4 Preconfigured LLM Providers (OpenAI-compatible)**
@@ -60,7 +60,7 @@ Most AI database clients ship on Electron (150–250 MB bundles, heavy RAM footp
 
 ## Installation
 
-Download `NexoGrip_0.1.1_aarch64.dmg` from [Releases](https://github.com/kiorffen/nexogrip/releases).
+Download `NexoGrip_0.1.2_aarch64.dmg` from [Releases](https://github.com/kiorffen/nexogrip/releases).
 
 > On first launch, if macOS warns about an unidentified developer, right-click the app and choose **Open** (or allow it in **System Settings → Privacy & Security**).
 
