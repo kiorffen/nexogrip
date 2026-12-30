@@ -278,7 +278,7 @@ export const AiCopilot: React.FC<AiCopilotProps> = ({ width }) => {
                     {sec?.allowed !== false && (
                       <button
                         type="button"
-                        onClick={() => void executeQuery(false, m.query!)}
+                        onClick={() => void executeQuery(false, m.query!, "ai")}
                         className="matte-btn h-6 px-2.5 rounded text-[11px] font-medium flex items-center gap-1 cursor-pointer"
                         style={{
                           backgroundColor: "var(--accent)",

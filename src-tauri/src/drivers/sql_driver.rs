@@ -402,6 +402,8 @@ fn needs_mysql_text_protocol(sql: &str) -> bool {
         || upper.starts_with("SET ")
         || upper.starts_with("CREATE ")
         || upper.starts_with("ALTER ")
+        || upper.starts_with("DROP ")
+        || upper.starts_with("TRUNCATE ")
 }
 
 fn mysql_row_to_json(row: &MySqlRow) -> Value {

@@ -181,6 +181,9 @@ pub struct SecurityDecision {
     pub sanitized_query: String,
     /// 预计影响行数（若完成预检）
     pub estimated_rows: Option<i64>,
+    /// 手动执行 L4 高危操作时的二次确认口令（如目标表名或 CONFIRM）；仅 manual 通道有效
+    #[serde(default)]
+    pub override_token: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -1,6 +1,6 @@
 [package]
 name = "nexogrip"
-version = "0.1.0"
+version = "0.1.1"
 description = "NexoGrip - Lightweight AI Multi-Database Client for macOS"
 edition = "2021"
 license = "MIT"

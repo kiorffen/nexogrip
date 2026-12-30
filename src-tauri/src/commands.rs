@@ -228,6 +228,8 @@ pub async fn execute_query(
     query: String,
     confirmed: bool,
     database_override: Option<String>,
+    source: Option<String>,
+    override_confirm_text: Option<String>,
 ) -> Result<QueryResult, String> {
     let mut profile = find_connection(&state.storage, &connection_id)?;
     if let Some(db) = database_override.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
@@ -236,27 +238,48 @@ pub async fn execute_query(
     let settings = state.storage.load_settings()?;
     let mut decision = security::evaluate_query(&profile.kind, &query, settings.read_only_mode, settings.default_limit);
     let pw = keychain::get_secret(&keychain::db_secret_key(&profile.id))?;
+    let is_manual = source.as_deref().unwrap_or("manual") != "ai";
+    let mut used_l4_override = false;
 
     if !decision.allowed {
-        state.storage.append_audit(
-            &profile.name,
-            profile.kind.display_label(),
-            &format!("{:?}", decision.level),
-            "BLOCKED",
-            &query,
-            None,
-            Some(0),
-        );
-        return Ok(QueryResult {
-            columns: vec![],
-            rows: vec![],
-            affected_rows: None,
-            elapsed_ms: 0,
-            message: decision.reason.clone(),
-            security: decision,
-            needs_confirmation: false,
-            switched_database: None,
-        });
+        // 方案 A：仅「非只读锁 + 手动编辑器来源 + 口令精确匹配」才允许放行 L4
+        let can_override = !settings.read_only_mode && is_manual && decision.level == RiskLevel::L4;
+        let expected = decision.override_token.as_deref().unwrap_or("");
+        let matched = can_override
+            && !expected.is_empty()
+            && override_confirm_text
+                .as_deref()
+                .map(|s| s.trim().eq_ignore_ascii_case(expected))
+                .unwrap_or(false);
+
+        if matched {
+            used_l4_override = true;
+            decision.allowed = true;
+        } else {
+            // AI 通道永远不暴露手动放行口令
+            if !is_manual || settings.read_only_mode {
+                decision.override_token = None;
+            }
+            state.storage.append_audit(
+                &profile.name,
+                profile.kind.display_label(),
+                &format!("{:?}", decision.level),
+                "BLOCKED",
+                &query,
+                None,
+                Some(0),
+            );
+            return Ok(QueryResult {
+                columns: vec![],
+                rows: vec![],
+                affected_rows: None,
+                elapsed_ms: 0,
+                message: decision.reason.clone(),
+                security: decision,
+                needs_confirmation: false,
+                switched_database: None,
+            });
+        }
     }
 
     // 拦截并原生支持 SQL 的 USE <db>（避免 MySQL prepared statement 1295 报错，并同步前端库切换）
@@ -299,13 +322,13 @@ pub async fn execute_query(
     match drivers::execute_raw(&profile, pw, exec_query).await {
         Ok(out) => {
             let elapsed = started.elapsed().as_millis() as u64;
-            // 仅在写操作（L3）记审计，避免常规只读浏览刷屏；仍保留 L4 BLOCKED/ERROR 审计
+            // 仅在写操作（L3）或 L4 人工越权放行时记审计，避免常规只读浏览刷屏
             if decision.level >= RiskLevel::L3 {
                 state.storage.append_audit(
                     &profile.name,
                     profile.kind.display_label(),
                     &format!("{:?}", decision.level),
-                    "OK",
+                    if used_l4_override { "OVERRIDE_OK" } else { "OK" },
                     exec_query,
                     out.affected_rows.map(|v| v as i64),
                     Some(elapsed as i64),

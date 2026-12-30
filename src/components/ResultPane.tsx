@@ -1,9 +1,10 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { AlertTriangle, Ban, CheckCircle2, Info } from "lucide-react";
 import { useAppStore } from "../store";
 
 export const ResultPane: React.FC = () => {
   const {
+    query,
     queryResult,
     queryError,
     pendingConfirmQuery,
@@ -13,7 +14,17 @@ export const ResultPane: React.FC = () => {
     dismissPendingGuard,
   } = useAppStore();
 
+  const [overrideInput, setOverrideInput] = useState("");
   const sec = queryResult?.security;
+  const overrideToken = sec?.overrideToken ?? null;
+
+  useEffect(() => {
+    setOverrideInput("");
+  }, [queryResult?.security.rule, queryResult?.message]);
+
+  const overrideMatched =
+    !!overrideToken &&
+    overrideInput.trim().toLowerCase() === overrideToken.toLowerCase();
 
   return (
     <div className="flex-1 min-h-0 flex flex-col overflow-hidden" style={{ backgroundColor: "var(--bg)" }}>
@@ -62,6 +73,39 @@ export const ResultPane: React.FC = () => {
             规则：{sec.rule}
             {sec.sanitizedQuery && sec.sanitizedQuery !== "" ? ` · 建议：${sec.sanitizedQuery}` : ""}
           </p>
+          {overrideToken && (
+            <div
+              className="pt-2 mt-1 border-t flex flex-wrap items-center gap-2"
+              style={{ borderColor: "var(--border)" }}
+            >
+              <span className="text-[11px]" style={{ color: "var(--fg-muted)" }}>
+                手动高危放行：请输入 <code className="font-mono font-semibold" style={{ color: "var(--err)" }}>{overrideToken}</code> 确认
+              </span>
+              <input
+                value={overrideInput}
+                onChange={(e) => setOverrideInput(e.target.value)}
+                placeholder={overrideToken}
+                className="h-7 w-40 px-2 rounded border font-mono text-[11.5px] outline-none"
+                style={{
+                  backgroundColor: "var(--bg)",
+                  borderColor: overrideMatched ? "var(--err)" : "var(--border)",
+                  color: "var(--fg)",
+                }}
+              />
+              <button
+                type="button"
+                disabled={!overrideMatched}
+                onClick={() => void executeQuery(true, query, "manual", overrideInput)}
+                className="matte-btn h-7 px-3 rounded text-[11.5px] font-medium cursor-pointer disabled:opacity-35"
+                style={{
+                  backgroundColor: "var(--err)",
+                  color: "#ffffff",
+                }}
+              >
+                确认执行并记审计
+              </button>
+            </div>
+          )}
         </div>
       )}
 

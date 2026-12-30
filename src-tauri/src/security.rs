@@ -17,6 +17,7 @@ pub fn evaluate_query(kind: &DbKind, raw_query: &str, read_only_mode: bool, defa
             reason: "查询语句为空".to_string(),
             sanitized_query: String::new(),
             estimated_rows: None,
+            override_token: None,
         };
     }
 
@@ -34,6 +35,9 @@ pub fn evaluate_query(kind: &DbKind, raw_query: &str, read_only_mode: bool, defa
         decision.level = RiskLevel::L4;
         decision.rule = "READ_ONLY_MODE_LOCK".to_string();
         decision.reason = "当前处于「仅只读锁定」模式，已阻止所有写/改/删操作；如需执行请先切换到「读写安全模式」。".to_string();
+        decision.override_token = None;
+    } else if decision.level == RiskLevel::L4 && !decision.allowed {
+        decision.override_token = Some(extract_override_token(kind, q));
     }
 
     decision
@@ -197,6 +201,7 @@ fn evaluate_sql(query: &str, is_mysql: bool, default_limit: u32) -> SecurityDeci
             reason,
             sanitized_query: sanitized,
             estimated_rows: None,
+            override_token: None,
         },
         RiskLevel::L3 => confirm(&rule, &reason, &sanitized),
         RiskLevel::L4 => block(&rule, &reason, &sanitized),
@@ -355,6 +360,7 @@ fn allow_read(rule: &str, reason: &str, query: &str) -> SecurityDecision {
         reason: reason.to_string(),
         sanitized_query: query.to_string(),
         estimated_rows: None,
+        override_token: None,
     }
 }
 
@@ -367,6 +373,7 @@ fn confirm(rule: &str, reason: &str, query: &str) -> SecurityDecision {
         reason: reason.to_string(),
         sanitized_query: query.to_string(),
         estimated_rows: None,
+        override_token: None,
     }
 }
 
@@ -379,6 +386,44 @@ fn block(rule: &str, reason: &str, query: &str) -> SecurityDecision {
         reason: reason.to_string(),
         sanitized_query: query.to_string(),
         estimated_rows: None,
+        override_token: None,
+    }
+}
+
+/// 提取 L4 手动二次确认口令：SQL/Mongo 尽量提取目标表/集合名，其余统一为 CONFIRM
+pub fn extract_override_token(kind: &DbKind, query: &str) -> String {
+    match kind {
+        DbKind::Mysql | DbKind::Postgres => {
+            let patterns = [
+                r#"(?is)\bdrop\s+(?:table|view|database|schema|index)\s+(?:if\s+exists\s+)?([`"\w.$-]+)"#,
+                r#"(?is)\btruncate\s+(?:table\s+)?([`"\w.$-]+)"#,
+                r#"(?is)\bdelete\s+from\s+([`"\w.$-]+)"#,
+                r#"(?is)\bupdate\s+([`"\w.$-]+)"#,
+                r#"(?is)\balter\s+table\s+([`"\w.$-]+)"#,
+            ];
+            for pat in patterns {
+                if let Ok(re) = Regex::new(pat) {
+                    if let Some(cap) = re.captures(query) {
+                        let raw = cap[1].trim();
+                        let target = raw
+                            .rsplit('.')
+                            .next()
+                            .unwrap_or(raw)
+                            .trim_matches(|c| c == '`' || c == '"' || c == '\'');
+                        if !target.is_empty() {
+                            return target.to_string();
+                        }
+                    }
+                }
+            }
+            "CONFIRM".to_string()
+        }
+        DbKind::Mongo => serde_json::from_str::<Value>(query)
+            .ok()
+            .and_then(|v| v.get("collection").and_then(|c| c.as_str()).map(|s| s.to_string()))
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "CONFIRM".to_string()),
+        _ => "CONFIRM".to_string(),
     }
 }
 
@@ -431,6 +476,20 @@ mod tests {
         let sd = evaluate_query(&DbKind::Mysql, "SHOW DATABASES;", true, 50);
         assert_eq!(sd.level, RiskLevel::L1);
         assert!(sd.allowed);
+    }
+
+    #[test]
+    fn extracts_l4_override_tokens_safely() {
+        assert_eq!(extract_override_token(&DbKind::Mysql, "DROP TABLE `atlas`.`temp_logs`;"), "temp_logs");
+        assert_eq!(extract_override_token(&DbKind::Postgres, "TRUNCATE TABLE public.sessions;"), "sessions");
+        assert_eq!(extract_override_token(&DbKind::Redis, "FLUSHALL"), "CONFIRM");
+        assert_eq!(
+            extract_override_token(&DbKind::Mongo, r#"{"op":"deleteMany","collection":"logs","filter":{}}"#),
+            "logs"
+        );
+        // 只读锁定模式永远不返回 override_token
+        let ro = evaluate_query(&DbKind::Mysql, "DROP TABLE temp_logs;", true, 50);
+        assert!(ro.override_token.is_none());
     }
 
     #[test]

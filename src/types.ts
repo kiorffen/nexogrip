@@ -63,6 +63,7 @@ export interface SecurityDecision {
   reason: string;
   sanitizedQuery: string;
   estimatedRows?: number | null;
+  overrideToken?: string | null;
 }
 
 export interface QueryResult {

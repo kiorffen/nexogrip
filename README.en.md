@@ -32,7 +32,7 @@ Most AI database clients ship on Electron (150–250 MB bundles, heavy RAM footp
   - `L0/L1` read/navigation executes immediately without cluttering audit logs;
   - `L2` simple `SELECT` queries without `LIMIT` receive an automatic row guardrail;
   - `L3` bounded writes trigger row-count estimation, explicit human confirmation, and local SQLite auditing;
-  - `L4` destructive commands (`DROP`, `TRUNCATE`, unbounded `DELETE`/`UPDATE`, `FLUSHALL`, `KEYS *`, `DELETE /*`) are **hard-blocked in code**.
+  - `L4` destructive commands (`DROP`, `TRUNCATE`, unbounded `DELETE`/`UPDATE`, `FLUSHALL`, `KEYS *`, `DELETE /*`) are **hard-blocked for AI execution**; in the **manual editor** (when not read-only locked), you can explicitly type the target table name / `CONFIRM` to execute with forced `OVERRIDE_OK` auditing.
 - **Zero-Leak Credential Handling**
   - All database passwords and LLM API keys are stored exclusively in **macOS Keychain** (`keyring`);
   - Only distilled schema summaries are sent to LLMs — never passwords, hosts, or URIs;
@@ -56,11 +56,11 @@ Most AI database clients ship on Electron (150–250 MB bundles, heavy RAM footp
 | **L1** | Read-only (`SELECT`, `SHOW`, `EXPLAIN`, `SCAN`, `find`, `ES\|QL`) | Allowed immediately (not audited) |
 | **L2** | Simple `SELECT` without `LIMIT` | Auto-appends default `LIMIT` |
 | **L3** | `INSERT`, bounded `UPDATE`/`DELETE`, NoSQL writes | Row estimate + confirmation + SQLite audit |
-| **L4** | `DROP`, `TRUNCATE`, unbounded deletes/updates, `FLUSHALL`, `KEYS *`, `DELETE /*` | **Hard-blocked in Rust** + `BLOCKED` audit |
+| **L4** | `DROP`, `TRUNCATE`, unbounded deletes/updates, `FLUSHALL`, `KEYS *`, `DELETE /*` | AI hard-blocked; manual editor requires typing target/`CONFIRM` + audit |
 
 ## Installation
 
-Download `NexoGrip_0.1.0_aarch64.dmg` from [Releases](https://github.com/kiorffen/nexogrip/releases).
+Download `NexoGrip_0.1.1_aarch64.dmg` from [Releases](https://github.com/kiorffen/nexogrip/releases).
 
 > On first launch, if macOS warns about an unidentified developer, right-click the app and choose **Open** (or allow it in **System Settings → Privacy & Security**).
 

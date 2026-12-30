@@ -32,7 +32,7 @@
   - `L0/L1`（`USE` / `SELECT` / `SHOW` / `SCAN` / `find` / `ES|QL`）只读直行，不刷屏审计日志；
   - `L2`（无 `LIMIT` 的简单 `SELECT`）自动追加行数护栏；
   - `L3`（`INSERT` / 带 `WHERE` 的 `UPDATE`/`DELETE` / 写命令）强制预检影响行数并弹窗人工确认后执行，记录至本地 SQLite 审计库；
-  - `L4`（`DROP` / `TRUNCATE` / 无 `WHERE` 或 `WHERE 1=1` 删改 / `FLUSHALL` / `KEYS *` / `DELETE /*`）代码层硬拦截，无强行执行按钮。
+  - `L4`（`DROP` / `TRUNCATE` / 无 `WHERE` 或 `WHERE 1=1` 删改 / `FLUSHALL` / `KEYS *` / `DELETE /*`）**AI 通道硬拦截**；**手动编辑器通道**（非只读锁下）支持输入目标表名 / `CONFIRM` 二次确认放行并强制写 `OVERRIDE_OK` 审计日志。
 - **凭据零泄漏**
   - 所有数据库密码与大模型 API Key 仅加密保存于 **macOS Keychain**（`keyring`）；
   - 发给大模型的上下文仅含蒸馏后的 Schema 摘要（表/字段/索引名），不含密码、连接串或主机地址；
@@ -56,11 +56,11 @@
 | **L1** | 只读查询（`SELECT` / `SHOW` / `EXPLAIN` / `SCAN` / `find` / `ES\|QL`） | 直接放行，不记冗余审计 |
 | **L2** | 无 `LIMIT` 的简单 `SELECT` | 自动补默认 `LIMIT` 后放行 |
 | **L3** | `INSERT` / 带 `WHERE` 的 `UPDATE` & `DELETE` / NoSQL 写入 | 预检影响行数 + 人工确认 + 写 SQLite 审计 |
-| **L4** | `DROP` / `TRUNCATE` / 无条件删改 / `FLUSHALL` / `KEYS *` / `DELETE /*` | **代码层硬拦截** + 记 `BLOCKED` 审计 |
+| **L4** | `DROP` / `TRUNCATE` / 无条件删改 / `FLUSHALL` / `KEYS *` / `DELETE /*` | AI 硬拦截；手动编辑器输目标名/`CONFIRM` 二次确认 + 写审计 |
 
 ## 下载安装
 
-前往 [Releases](https://github.com/kiorffen/nexogrip/releases) 下载最新 Apple Silicon 安装包 `NexoGrip_0.1.0_aarch64.dmg`。
+前往 [Releases](https://github.com/kiorffen/nexogrip/releases) 下载最新 Apple Silicon 安装包 `NexoGrip_0.1.1_aarch64.dmg`。
 
 > 首次打开若 macOS 提示“未验证的开发者”，请右键应用选择「打开」或在「系统设置 → 隐私与安全性」中放行。
 

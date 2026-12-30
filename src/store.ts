@@ -90,7 +90,12 @@ interface AppStore {
   importEnv: (filePath: string) => Promise<EnvImportResult>;
 
   inspectQuery: () => Promise<SecurityDecision | null>;
-  executeQuery: (confirmed?: boolean, overrideQuery?: string) => Promise<void>;
+  executeQuery: (
+    confirmed?: boolean,
+    overrideQuery?: string,
+    source?: "manual" | "ai",
+    overrideConfirmText?: string
+  ) => Promise<void>;
   dismissPendingGuard: () => void;
 
   sendAiPrompt: (prompt: string) => Promise<void>;
@@ -335,7 +340,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
     }
   },
 
-  executeQuery: async (confirmed = false, overrideQuery) => {
+  executeQuery: async (confirmed = false, overrideQuery, source = "manual", overrideConfirmText) => {
     const { activeConnectionId } = get();
     const targetQuery = (overrideQuery ?? get().query).trim();
     if (!activeConnectionId) {
@@ -352,6 +357,8 @@ export const useAppStore = create<AppStore>((set, get) => ({
         query: targetQuery,
         confirmed,
         databaseOverride: get().activeDatabaseByConn[activeConnectionId] ?? null,
+        source,
+        overrideConfirmText: overrideConfirmText ?? null,
       });
       set({
         queryResult: res,
